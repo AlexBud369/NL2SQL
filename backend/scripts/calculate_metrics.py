@@ -55,7 +55,8 @@ def load_dataset_scores(path: Path) -> list[float]:
         for line in file:
             if line.strip():
                 item = json.loads(line)
-                scores.append(float(item.get("completeness_score", 1.0)))
+                codes = item.get("codes") if "codes" in item else item.get("expected_codes", [])
+                scores.append(compute_completeness_score(codes))
     return scores
 
 

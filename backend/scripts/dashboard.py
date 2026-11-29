@@ -34,9 +34,8 @@ st.set_page_config(
 )
 
 MODELS_DIR = PROJECT_ROOT / "models"
+DATA_DIR = PROJECT_ROOT / "data"
 METRICS_REPORT_FILE = MODELS_DIR / "metrics_report.json"
-GOLDEN_TEST_172_FILE = PROJECT_ROOT / "data" / "golden_test_172.jsonl"
-GOLDEN_REPORT_172_FILE = MODELS_DIR / "golden_test_report_172.json"
 
 CODE_CATEGORIES: dict[str, str] = {
     "UNKNOWN_TABLE": "Схема БД",
@@ -190,7 +189,7 @@ def render_golden_summary(report: dict[str, Any]) -> None:
 
 
 def render_golden_matrix(confusion_matrix: list[list[int]]) -> None:
-    st.markdown("##### Матрица ошибок бизнес-статусов")
+    st.markdown("##### Матрица ошибок")
     matrix_df = pd.DataFrame(
         confusion_matrix,
         index=["Факт: CLEAR", "Факт: INCOMPLETE", "Факт: AMBIGUOUS"],
@@ -277,48 +276,67 @@ def select_golden_threshold(codes_order: list[str]) -> float | dict[str, float]:
     return render_calibrated_sliders(codes_order)
 
 
+def get_golden_test_files() -> list[Path]:
+    if not DATA_DIR.exists():
+        return []
+    files = [
+        file_path
+        for file_path in DATA_DIR.glob("golden*.jsonl")
+        if "backup" not in file_path.name
+    ]
+    return sorted(files, key=lambda file_path: (file_path.name != "golden_test_160.jsonl", file_path.name))
+
+
 def execute_golden_run(
     model: NL2SQLQualityModel | None, tokenizer: Any, codes_order: list[str],
-    threshold: float | dict[str, float], state_key: str,
+    golden_file: Path, report_file: Path, threshold: float | dict[str, float], state_key: str,
 ) -> None:
     if model is None or tokenizer is None:
         st.error("Модель не найдена или не загружена.")
         return
-    if not GOLDEN_TEST_172_FILE.exists():
-        st.error(f"Файл эталонного теста не найден: {GOLDEN_TEST_172_FILE}")
+    if not golden_file.exists():
+        st.error(f"Файл эталонного теста не найден: {golden_file}")
         return
-    with st.spinner("Выполняется тестирование по 172 эталонным запросам..."):
-        report = run_golden_evaluation(model, tokenizer, codes_order, GOLDEN_TEST_172_FILE, threshold)
-        save_report(GOLDEN_REPORT_172_FILE, report)
+    with st.spinner(f"Выполняется тестирование по файлу {golden_file.name}..."):
+        report = run_golden_evaluation(model, tokenizer, codes_order, golden_file, threshold)
+        save_report(report_file, report)
         st.session_state[state_key] = report
         st.success("Тестирование успешно завершено!")
 
 
 def load_or_run_golden_report(
     model: NL2SQLQualityModel | None, tokenizer: Any, codes_order: list[str],
-    threshold: float | dict[str, float], model_key: str,
+    golden_file: Path, threshold: float | dict[str, float], model_key: str,
 ) -> dict[str, Any] | None:
-    state_key = f"golden_report_172_{model_key}"
+    report_file = MODELS_DIR / f"{golden_file.stem}_report.json"
+    state_key = f"golden_report_{golden_file.stem}_{model_key}"
     if st.button("Запустить тест", type="primary", key="golden_run_btn"):
-        execute_golden_run(model, tokenizer, codes_order, threshold, state_key)
+        execute_golden_run(model, tokenizer, codes_order, golden_file, report_file, threshold, state_key)
     if state_key in st.session_state:
         return st.session_state[state_key]
-    if GOLDEN_REPORT_172_FILE.exists():
-        with open(GOLDEN_REPORT_172_FILE, "r", encoding="utf-8") as report_file:
-            return json.load(report_file)
+    if report_file.exists():
+        with open(report_file, "r", encoding="utf-8") as cached_file:
+            return json.load(cached_file)
     return None
+
+
+def select_golden_file() -> Path | None:
+    golden_files = get_golden_test_files()
+    if not golden_files:
+        st.error("В папке backend/data не найдено файлов эталонного теста (golden*.jsonl).")
+        return None
+    file_names = [file_path.name for file_path in golden_files]
+    selected_name = st.selectbox("Файл эталонного теста:", file_names, key="golden_file_select")
+    return next(file_path for file_path in golden_files if file_path.name == selected_name)
 
 
 def render_golden_tab(model: NL2SQLQualityModel | None, tokenizer: Any, config: dict[str, Any], model_key: str) -> None:
     codes_order = config.get("codes_order", CODES_ORDER)
-    st.text_input(
-        "Файл эталонного теста:",
-        value=f"{GOLDEN_TEST_172_FILE.name} (172 примера)",
-        disabled=True,
-        key="golden_file_display",
-    )
+    golden_file = select_golden_file()
+    if golden_file is None:
+        return
     threshold = select_golden_threshold(codes_order)
-    report = load_or_run_golden_report(model, tokenizer, codes_order, threshold, model_key)
+    report = load_or_run_golden_report(model, tokenizer, codes_order, golden_file, threshold, model_key)
 
     if report is None:
         st.info("Нажмите кнопку «Запустить тест», чтобы выполнить проверку модели.")

@@ -10,6 +10,7 @@ from transformers import AutoTokenizer
 from src.constants import CODES_ORDER
 from src.model import NL2SQLQualityModel
 from src.postprocess import postprocess_predictions
+from src.schema_validator import SchemaValidator
 from src.schemas import AnalyzeResponse, MissingDimension
 
 logger = logging.getLogger("src.ambiguity")
@@ -58,7 +59,7 @@ class AmbiguityDetectorService:
         return probabilities.squeeze(0).cpu().tolist()
 
     def analyze(self, question: str, db_type: str, schema: str) -> AnalyzeResponse:
-        syntax_codes: list[str] = []
+        syntax_codes = SchemaValidator(schema).validate_query(question)
 
         if self.model is not None and self.tokenizer is not None:
             probabilities = self._execute_neural_prediction(question, db_type, schema)

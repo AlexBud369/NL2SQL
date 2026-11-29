@@ -49,7 +49,7 @@ DEFAULT_PER_CLASS_THRESHOLDS: dict[str, float] = {
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Автоматическое тестирование модели на Golden Test")
-    parser.add_argument("--test_file", type=str, default="backend/data/golden_test.jsonl")
+    parser.add_argument("--test_file", type=str, default="backend/data/golden_test_v8.jsonl")
     parser.add_argument("--checkpoint", type=str, default="backend/models/best_model.pt")
     parser.add_argument("--threshold", type=float, default=0.5)
     parser.add_argument("--use_calibrated", action="store_true", help="Использовать индивидуальные калиброванные пороги")
